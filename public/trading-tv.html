@@ -2,608 +2,534 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Bunyards — Live Trading Display</title>
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Orbitron:wght@700;900&family=Rajdhani:wght@400;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#120c08">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Bunyards — Live Metal Prices</title>
+<link rel="icon" href="/favicon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Barlow+Condensed:wght@500;600;700&family=Lato:wght@400;700;900&display=swap" rel="stylesheet">
+<!--
+  BUNYARDS TV BOARD
+  Shown on the store TV (cast from a phone). Everything is sized in rem, and
+  1rem = 1% of the screen width at 16:9, so it fills any TV the same way.
+
+  Settings can be changed in the address bar without touching code:
+    /trading-tv?buy=10&sell=10     → buy 10% under melt, sell 10% over melt (default)
+    /trading-tv?asw=0.715          → oz of pure silver per $1 face (industry standard .715)
+-->
 <style>
   :root {
-    --gold: #c9a84c;
-    --lightgold: #e8c97e;
-    --dark: #0a0a08;
-    --panel: #111108;
-    --border: #2a2a1a;
-    --silver: #b0b8c1;
-    --buy: #4ddb7a;
-    --sell: #e07070;
+    --bg:        #120c08;
+    --bg2:       #1c130c;
+    --panel:     #20160e;
+    --panel-hi:  #2a1d12;
+    --line:      rgba(200,151,42,.28);
+    --line-soft: rgba(200,151,42,.14);
+    --gold:      #c8972a;
+    --gold-hi:   #f0c75e;
+    --silver:    #d4dae0;
+    --silver-lo: #8e979f;
+    --cream:     #f2ead8;
+    --muted:     #a8957a;
+    --buy:       #5fd38d;
+    --buy-bg:    rgba(95,211,141,.10);
+    --sell:      #f0c75e;
+    --sell-bg:   rgba(240,199,94,.10);
+    --up:        #5fd38d;
+    --down:      #f07a6a;
+
+    --f-brand: 'Cinzel', serif;
+    --f-num:   'Barlow Condensed', 'Roboto Condensed', 'Arial Narrow', 'Liberation Sans Narrow', sans-serif-condensed, sans-serif;
+    --f-text:  'Lato', 'Helvetica Neue', Arial, sans-serif;
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
 
+  /* 1rem = 1% of a 16:9 screen width, whichever side limits it */
+  html { font-size: min(1vw, 1.7778vh); }
+
   html, body {
     height: 100%;
-    background: var(--dark);
-    color: #fff;
-    font-family: 'Rajdhani', sans-serif;
+    background: var(--bg);
+    color: var(--cream);
+    font-family: var(--f-text);
     overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    cursor: none;
+  }
+  body {
+    display: flex; align-items: center; justify-content: center;
+    background:
+      radial-gradient(ellipse 80% 60% at 50% 0%, rgba(200,151,42,.10), transparent 70%),
+      radial-gradient(ellipse 60% 50% at 50% 110%, rgba(155,28,28,.10), transparent 70%),
+      linear-gradient(180deg, var(--bg2), var(--bg));
   }
 
-  /* ── SCANLINE OVERLAY ── */
-  body::after {
-    content: '';
-    position: fixed;
-    inset: 0;
-    background: repeating-linear-gradient(
-      0deg,
-      transparent,
-      transparent 2px,
-      rgba(0,0,0,0.08) 2px,
-      rgba(0,0,0,0.08) 4px
-    );
-    pointer-events: none;
-    z-index: 9998;
-  }
+  .num { font-family: var(--f-num); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 
-  /* ── LAYOUT ── */
-  #app {
+  /* ── STAGE (fixed 16:9 canvas) ───────────────────────────── */
+  #stage {
+    width: 100rem; height: 56.25rem;
+    padding: 1.6rem 2rem 0;
     display: grid;
-    grid-template-rows: auto auto 1fr;
-    height: 100vh;
-    gap: 0;
+    grid-template-rows: 6.4rem 13.2rem 1fr 4.4rem;
+    gap: 1.25rem;
+    position: relative;
   }
 
-  /* ── HEADER ── */
+  /* ── HEADER ──────────────────────────────────────────────── */
   header {
-    background: linear-gradient(180deg, #080806 0%, #0f0f08 100%);
-    border-bottom: 2px solid var(--gold);
-    padding: 14px 48px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-shrink: 0;
-    position: relative;
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: .12rem solid var(--line);
+    padding-bottom: 1rem;
   }
-  header::after {
-    content: '';
-    position: absolute;
-    bottom: -6px;
-    left: 0; right: 0;
-    height: 3px;
-    background: linear-gradient(90deg, transparent, var(--lightgold), transparent);
-    opacity: 0.4;
-  }
-  .logo-area { display: flex; align-items: center; gap: 20px; }
-  .logo-area img { height: 64px; object-fit: contain; }
-  .logo-title {
-    font-family: 'Cinzel', serif;
-    font-size: 26px;
-    color: var(--gold);
-    line-height: 1.2;
-  }
-  .logo-title span {
-    display: block;
-    font-size: 11px;
-    color: #666;
-    font-family: 'Rajdhani', sans-serif;
-    letter-spacing: 4px;
-    text-transform: uppercase;
-    margin-top: 2px;
-  }
-  .header-right { display: flex; align-items: center; gap: 20px; }
-  .market-status {
-    font-family: 'Orbitron', monospace;
-    font-size: 13px;
-    letter-spacing: 2px;
-    padding: 6px 18px;
-    border-radius: 24px;
-    font-weight: 700;
-  }
-  .market-open  { background: #0d2a18; color: var(--buy);  border: 1px solid #1a5a30; }
-  .market-closed{ background: #2a0d0d; color: var(--sell); border: 1px solid #5a1a1a; }
-  .clock-block { text-align: right; }
-  .clock-date {
-    font-family: 'Share Tech Mono', monospace;
-    font-size: 15px;
-    color: #888;
-    letter-spacing: 1px;
-  }
-  .clock-time {
-    font-family: 'Orbitron', monospace;
-    font-size: 28px;
-    color: #fff;
-    letter-spacing: 3px;
-    line-height: 1.1;
-  }
+  .brand { display: flex; align-items: center; gap: 1.4rem; height: 100%; }
+  .brand img { height: 100%; width: auto; border-radius: .4rem; }
+  .brand-text { line-height: 1.15; }
+  .brand-text .t1 { font-family: var(--f-brand); font-size: 2.3rem; color: var(--gold-hi); letter-spacing: .08em; }
+  .brand-text .t2 { font-size: 1.05rem; color: var(--muted); letter-spacing: .35em; text-transform: uppercase; margin-top: .3rem; }
 
-  /* ── SPOT BOARD ── */
-  .spot-board {
-    background: linear-gradient(180deg, #0d0d08 0%, #111108 100%);
-    border-bottom: 2px solid #1a1a10;
-    padding: 20px 48px;
-    display: grid;
-    grid-template-columns: 1fr 8px 1fr;
-    gap: 0 32px;
-    align-items: center;
-    position: relative;
+  .hdr-right { display: flex; align-items: center; gap: 2rem; }
+  .pill {
+    display: inline-flex; align-items: center; gap: .7rem;
+    font-size: 1.1rem; font-weight: 700; letter-spacing: .15em; text-transform: uppercase;
+    padding: .65rem 1.4rem; border-radius: 10rem; border: .1rem solid;
+    white-space: nowrap;
   }
-  .spot-divider {
-    width: 1px;
-    height: 80px;
-    background: linear-gradient(180deg, transparent, var(--gold), transparent);
-    margin: 0 auto;
-    opacity: 0.4;
-  }
-  .spot-item {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    align-items: center;
-    gap: 24px;
-  }
-  .spot-item.silver { direction: rtl; }
-  .spot-item.silver > * { direction: ltr; }
-  .spot-icon {
-    font-size: 40px;
-    line-height: 1;
-  }
-  .spot-info {}
-  .spot-label {
-    font-family: 'Cinzel', serif;
-    font-size: 11px;
-    letter-spacing: 4px;
-    text-transform: uppercase;
-    margin-bottom: 2px;
-  }
-  .spot-item.gold .spot-label   { color: var(--lightgold); }
-  .spot-item.silver .spot-label { color: var(--silver); }
-  .spot-price {
-    font-family: 'Orbitron', monospace;
-    font-size: 52px;
-    font-weight: 900;
-    line-height: 1;
-    letter-spacing: -1px;
-  }
-  .spot-item.gold   .spot-price { color: var(--lightgold); text-shadow: 0 0 30px rgba(232,201,126,0.5); animation: pulseGold 3s ease-in-out infinite; }
-  .spot-item.silver .spot-price { color: var(--silver);    text-shadow: 0 0 25px rgba(176,184,193,0.4);  animation: pulseSilver 3s ease-in-out infinite; }
-  .spot-unit { font-size: 12px; color: #444; letter-spacing: 2px; margin-top: 3px; font-family: 'Rajdhani'; }
+  .pill .dot { width: .8rem; height: .8rem; border-radius: 50%; background: currentColor; }
+  .pill.open   { color: var(--up);   border-color: rgba(95,211,141,.45); background: rgba(95,211,141,.08); }
+  .pill.open .dot { animation: pulse 2s ease-in-out infinite; }
+  .pill.closed { color: var(--muted); border-color: var(--line); background: rgba(255,255,255,.03); }
+  .pill.stale  { color: var(--down); border-color: rgba(240,122,106,.5); background: rgba(240,122,106,.08); }
+  .pill[hidden] { display: none; }
 
-  /* ── TABLE ── */
-  .table-section {
-    padding: 16px 48px 20px;
-    display: flex;
-    flex-direction: column;
+  .clock { text-align: right; line-height: 1.05; }
+  .clock .time { font-size: 3rem; font-weight: 600; color: var(--cream); }
+  .clock .date { font-size: 1.05rem; color: var(--muted); letter-spacing: .12em; text-transform: uppercase; margin-top: .25rem; }
+
+  /* ── SPOT ROW ────────────────────────────────────────────── */
+  .spots { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 1.6rem; }
+  .spot {
+    position: relative;
+    border-radius: 1rem;
+    padding: 1rem 2.2rem;
+    display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 2.2rem;
+    background: linear-gradient(135deg, var(--panel-hi), var(--panel));
+    border: .1rem solid var(--line-soft);
     overflow: hidden;
+  }
+  .spot::before {
+    content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: .45rem;
+  }
+  .spot.gold::before   { background: linear-gradient(180deg, var(--gold-hi), var(--gold)); }
+  .spot.silver::before { background: linear-gradient(180deg, #f4f6f8, var(--silver-lo)); }
+
+  .medal {
+    width: 7.4rem; height: 7.4rem; border-radius: 50%;
+    display: grid; place-items: center;
+    font-family: var(--f-brand); font-size: 2.2rem; font-weight: 700;
+    box-shadow: inset 0 0 0 .35rem rgba(0,0,0,.18), inset 0 .5rem 1rem rgba(255,255,255,.35), 0 .4rem 1.2rem rgba(0,0,0,.5);
+  }
+  .gold .medal   { background: radial-gradient(circle at 35% 30%, #ffe9a6, #d9a93a 55%, #8a6116); color: #5a3d08; }
+  .silver .medal { background: radial-gradient(circle at 35% 30%, #ffffff, #c3cad1 55%, #6d757d); color: #3b4148; }
+
+  .spot-label { font-family: var(--f-brand); font-size: 1.5rem; letter-spacing: .16em; white-space: nowrap; text-transform: uppercase; }
+  .gold .spot-label   { color: var(--gold-hi); }
+  .silver .spot-label { color: var(--silver); }
+  .spot-unit { white-space: nowrap; font-family: var(--f-text); font-size: 1rem; color: var(--muted); letter-spacing: .25em; margin-left: 1rem; }
+
+  .spot-price { font-size: 6.4rem; white-space: nowrap; font-weight: 700; line-height: 1; margin-top: .3rem; }
+  .gold .spot-price   { color: var(--gold-hi); }
+  .silver .spot-price { color: #f4f6f8; }
+  .spot-change { white-space: nowrap; font-size: 1.7rem; font-weight: 600; margin-top: .2rem; }
+  .spot-change.up   { color: var(--up); }
+  .spot-change.down { color: var(--down); }
+  .spot-change.flat { color: var(--muted); }
+  .spot-change small { font-family: var(--f-text); font-size: .95rem; color: var(--muted); font-weight: 400; letter-spacing: .1em; text-transform: uppercase; margin-left: .6rem; }
+
+  /* ── CONSTITUTIONAL SILVER ───────────────────────────────── */
+  .main { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1fr); gap: 1.6rem; min-height: 0; }
+
+  .card {
+    border-radius: 1rem;
+    background: linear-gradient(180deg, var(--panel-hi), var(--panel));
+    border: .1rem solid var(--line);
+    padding: 1.6rem 2.2rem;
+    display: flex; flex-direction: column;
     min-height: 0;
   }
-  .table-section-title {
-    font-family: 'Cinzel', serif;
-    font-size: 13px;
-    letter-spacing: 4px;
-    color: #444;
-    text-transform: uppercase;
-    margin-bottom: 12px;
-    display: flex;
-    align-items: center;
-    gap: 12px;
+  .card-title {
+    font-family: var(--f-brand); font-size: 2.1rem; font-weight: 700;
+    color: var(--cream); letter-spacing: .06em;
+    display: flex; align-items: baseline; gap: 1.2rem;
   }
-  .table-section-title::after {
-    content: '';
-    flex: 1;
-    height: 1px;
-    background: linear-gradient(90deg, #2a2a1a, transparent);
+  .card-title .tag {
+    font-family: var(--f-text); font-size: 1rem; font-weight: 900; letter-spacing: .2em;
+    color: var(--bg); background: var(--silver); border-radius: .4rem; padding: .3rem .7rem;
+    transform: translateY(-.3rem);
   }
-  .table-wrap {
-    flex: 1;
-    overflow: hidden;
-    border: 1px solid #1e1e12;
-    border-radius: 12px;
-    background: #0c0c08;
-  }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    table-layout: fixed;
-  }
-  col.col-num    { width: 4%; }
-  col.col-metal  { width: 10%; }
-  col.col-name   { width: 44%; }
-  col.col-weight { width: 12%; }
-  col.col-buy    { width: 15%; }
-  col.col-sell   { width: 15%; }
+  .card-sub { font-size: 1.3rem; color: var(--muted); margin-top: .4rem; }
+  .card-sub b { color: var(--silver); font-weight: 700; }
 
-  thead tr {
-    background: linear-gradient(135deg, #141408, #0e0e08);
-    border-bottom: 2px solid #2a2a14;
+  .fv-banner {
+    margin-top: 1.4rem;
+    font-size: 1.05rem; letter-spacing: .3em; text-transform: uppercase; color: var(--muted);
+    display: flex; align-items: center; gap: 1rem;
   }
-  thead th {
-    padding: 14px 20px;
-    text-align: left;
-    font-family: 'Cinzel', serif;
-    font-size: 11px;
-    letter-spacing: 3px;
-    color: #5a5a30;
-    white-space: nowrap;
-    text-transform: uppercase;
-  }
-  thead th.right { text-align: right; }
+  .fv-banner::before, .fv-banner::after { content: ''; flex: 1; height: .1rem; background: var(--line); }
 
-  tbody tr {
-    border-bottom: 1px solid #181810;
-    animation: rowIn 0.4s ease both;
-    transition: background 0.2s;
+  .tiles { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,.9fr) minmax(0,1.15fr); gap: 1.2rem; margin-top: 1.2rem; flex: 1; min-height: 0; }
+  .tile {
+    border-radius: .8rem; padding: 1.2rem 1rem;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    border: .12rem solid;
   }
-  tbody tr:last-child { border-bottom: none; }
-  tbody tr:nth-child(even) { background: rgba(255,255,255,0.015); }
-  tbody tr:hover { background: rgba(201,168,76,0.04); }
+  .tile .lbl { font-size: 1.35rem; font-weight: 900; letter-spacing: .22em; text-transform: uppercase; }
+  .tile .val { white-space: nowrap; font-size: 5.8rem; font-weight: 700; line-height: 1; margin: .6rem 0 .4rem; }
+  .tile .note { font-size: 1.15rem; color: var(--muted); }
+  .tile .mult { font-size: 1.5rem; font-weight: 600; margin-top: .5rem; }
 
-  tbody td {
-    padding: 16px 20px;
-    vertical-align: middle;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .td-num   { font-size: 13px; color: #333; font-family: 'Share Tech Mono'; }
-  .td-metal-badge {
-    display: inline-block;
-    padding: 3px 10px;
-    border-radius: 20px;
-    font-family: 'Cinzel', serif;
-    font-size: 11px;
-    letter-spacing: 1px;
-    font-weight: 700;
-  }
-  .badge-gold   { background: rgba(201,168,76,0.12); color: var(--lightgold); border: 1px solid rgba(201,168,76,0.3); }
-  .badge-silver { background: rgba(176,184,193,0.10); color: var(--silver);    border: 1px solid rgba(176,184,193,0.25); }
-  .badge-other  { background: rgba(255,255,255,0.06); color: #888;             border: 1px solid #333; }
-  .td-name {
-    font-size: 22px;
-    color: #e8e8d8;
-    font-weight: 600;
-    letter-spacing: 0.5px;
-  }
-  .td-weight {
-    font-family: 'Share Tech Mono', monospace;
-    font-size: 16px;
-    color: #555;
-  }
-  .td-price {
-    font-family: 'Orbitron', monospace;
-    font-size: 26px;
-    font-weight: 700;
-    text-align: right;
-    letter-spacing: 0;
-  }
-  .td-price.buy  { color: var(--buy);  }
-  .td-price.sell { color: var(--sell); }
+  .tile.buy  { background: var(--buy-bg);  border-color: rgba(95,211,141,.45); }
+  .tile.buy .lbl, .tile.buy .val, .tile.buy .mult { color: var(--buy); }
+  .tile.melt { background: rgba(255,255,255,.025); border-color: var(--line-soft); }
+  .tile.melt .lbl { color: var(--silver); }
+  .tile.melt .val { color: var(--silver); font-size: 4.4rem; }
+  .tile.melt .mult { color: var(--silver-lo); }
+  .tile.sell { background: var(--sell-bg); border-color: rgba(240,199,94,.45); }
+  .tile.sell .lbl, .tile.sell .val, .tile.sell .mult { color: var(--sell); }
 
-  .empty-row td {
-    text-align: center;
-    padding: 60px;
-    color: #333;
-    font-style: italic;
-    font-size: 16px;
+  /* ── PER-COIN TABLE ──────────────────────────────────────── */
+  .coins { width: 100%; border-collapse: collapse; table-layout: fixed; margin-top: .9rem; }
+  .coins col.c1 { width: 38%; }
+  .coins th {
+    font-size: 1.05rem; font-weight: 900; letter-spacing: .2em; text-transform: uppercase;
+    color: var(--muted); text-align: right; padding: 0 0 .8rem;
+    border-bottom: .12rem solid var(--line);
   }
+  .coins th:first-child { text-align: left; }
+  .coins th.b { color: var(--buy); }
+  .coins th.s { color: var(--sell); }
+  .coins td { padding: .5rem 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: .1rem solid var(--line-soft); vertical-align: middle; }
+  .coins tr:last-child td { border-bottom: none; }
+  .coins .cn { font-size: 1.65rem; font-weight: 700; color: var(--cream); }
+  .coins .cn small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: .95rem; font-weight: 400; color: var(--muted); letter-spacing: .05em; margin-top: .1rem; }
+  .coins .cp { font-size: 2.6rem; font-weight: 600; text-align: right; padding-left: .6rem; text-overflow: clip; }
+  .coins .cp.b { color: var(--buy); }
+  .coins .cp.s { color: var(--sell); }
 
-  /* ── DISCLAIMER TICKER ── */
-  .disclaimer {
-    position: fixed;
-    bottom: 0; left: 0; right: 0;
-    background: rgba(10,10,8,0.95);
-    border-top: 1px solid #1a1a10;
-    padding: 8px 0;
-    overflow: hidden;
-    z-index: 100;
-    height: 36px;
-  }
-  .ticker-track {
-    display: flex;
-    white-space: nowrap;
-    animation: ticker 30s linear infinite;
-  }
-  .ticker-text {
-    font-family: 'Rajdhani', sans-serif;
-    font-size: 13px;
-    color: #c0874a;
-    letter-spacing: 1px;
-    padding: 0 80px;
-  }
+  .card-foot { font-size: .95rem; color: var(--muted); margin-top: auto; padding-top: .6rem; letter-spacing: .03em; }
 
-  /* ── CORNER DECORATION ── */
-  .corner-tl, .corner-tr, .corner-bl, .corner-br {
-    position: fixed;
-    width: 40px; height: 40px;
-    z-index: 200;
-    pointer-events: none;
+  /* ── FOOTER MESSAGES ─────────────────────────────────────── */
+  footer {
+    display: flex; align-items: center; justify-content: space-between; gap: 2rem;
+    border-top: .12rem solid var(--line);
+    font-size: 1.35rem; color: var(--muted);
   }
-  .corner-tl { top: 0; left: 0;   border-top: 2px solid var(--gold); border-left: 2px solid var(--gold); }
-  .corner-tr { top: 0; right: 0;  border-top: 2px solid var(--gold); border-right: 2px solid var(--gold); }
-  .corner-bl { bottom: 0; left: 0;  border-bottom: 2px solid var(--gold); border-left: 2px solid var(--gold); }
-  .corner-br { bottom: 0; right: 0; border-bottom: 2px solid var(--gold); border-right: 2px solid var(--gold); }
+  #msg { flex: 1; transition: opacity .6s ease; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #msg b { color: var(--gold-hi); font-weight: 700; }
+  #msg.fade { opacity: 0; }
+  .updated { font-size: 1.1rem; letter-spacing: .08em; white-space: nowrap; }
 
-  /* ── STATUS INDICATOR ── */
-  .live-dot {
-    display: inline-block;
-    width: 8px; height: 8px;
-    border-radius: 50%;
-    background: var(--buy);
-    margin-right: 8px;
-    animation: blink 2s ease-in-out infinite;
-    vertical-align: middle;
+  /* ── PRICE CHANGE FLASH ──────────────────────────────────── */
+  .flash { animation: flash 1.4s ease-out; }
+  @keyframes flash {
+    0%   { text-shadow: 0 0 2.5rem currentColor; filter: brightness(1.35); }
+    100% { text-shadow: none; filter: none; }
   }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .3; } }
 
-  /* ── ANIMATIONS ── */
-  @keyframes pulseGold {
-    0%,100% { text-shadow: 0 0 20px rgba(232,201,126,0.3); }
-    50%      { text-shadow: 0 0 60px rgba(232,201,126,0.7); }
-  }
-  @keyframes pulseSilver {
-    0%,100% { text-shadow: 0 0 20px rgba(176,184,193,0.2); }
-    50%      { text-shadow: 0 0 45px rgba(176,184,193,0.5); }
-  }
-  @keyframes ticker {
-    0%   { transform: translateX(100vw); }
-    100% { transform: translateX(-100%); }
-  }
-  @keyframes blink {
-    0%,100% { opacity: 1; }
-    50%      { opacity: 0.3; }
-  }
-  @keyframes rowIn {
-    from { opacity: 0; transform: translateY(8px); }
-    to   { opacity: 1; transform: translateY(0); }
-  }
-  @keyframes fadeIn {
-    from { opacity: 0; }
-    to   { opacity: 1; }
-  }
-
-  /* ── LOADING ── */
+  /* ── LOADING + TAP HINT ──────────────────────────────────── */
   #loading {
-    position: fixed; inset: 0; background: var(--dark);
-    display: flex; align-items: center; justify-content: center;
-    flex-direction: column; gap: 20px; z-index: 9999;
-    animation: fadeIn 0.3s ease;
+    position: fixed; inset: 0; z-index: 50; background: var(--bg);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2rem;
+    transition: opacity .6s ease;
   }
-  #loading.hide { display: none; }
-  .loading-logo {
-    font-family: 'Cinzel', serif;
-    font-size: 32px;
-    color: var(--gold);
-    letter-spacing: 4px;
+  #loading img { width: 36rem; max-width: 70vw; }
+  #loading .sub { font-size: 1.3rem; letter-spacing: .35em; color: var(--muted); text-transform: uppercase; }
+  #loading.hide { opacity: 0; pointer-events: none; }
+
+  #tapHint {
+    position: fixed; left: 50%; top: 2.6rem; transform: translateX(-50%); z-index: 40;
+    font-size: 1.1rem; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--cream); background: rgba(0,0,0,.7); border: .1rem solid var(--line);
+    padding: .8rem 1.3rem; border-radius: 10rem; transition: opacity .6s ease;
   }
-  .loading-sub {
-    font-size: 13px;
-    color: #444;
-    letter-spacing: 3px;
-    text-transform: uppercase;
-  }
-  .loading-bar {
-    width: 200px; height: 2px;
-    background: #1a1a10;
-    border-radius: 2px;
-    overflow: hidden;
-  }
-  .loading-fill {
-    height: 100%;
-    background: linear-gradient(90deg, var(--gold), var(--lightgold));
-    animation: loadFill 1.5s ease-in-out infinite;
-  }
-  @keyframes loadFill {
-    0%   { width: 0%; margin-left: 0; }
-    50%  { width: 100%; margin-left: 0; }
-    100% { width: 0%; margin-left: 100%; }
+  #tapHint.hide { opacity: 0; pointer-events: none; }
+
+  /* ── PORTRAIT FALLBACK (phone not rotated) ───────────────── */
+  @media (orientation: portrait) {
+    html { font-size: 1.9vw; }
+    body { align-items: flex-start; overflow-y: auto; }
+    #stage { height: auto; grid-template-rows: auto; padding: 1.5rem; }
+    header { flex-direction: column; align-items: flex-start; gap: 1.2rem; }
+    .spots, .main { grid-template-columns: 1fr; }
+    .tiles { grid-template-columns: 1fr; }
+    footer { padding: 1rem 0 2rem; }
+    #msg { white-space: normal; }
   }
 </style>
 </head>
 <body>
 
-<!-- Corner decorations -->
-<div class="corner-tl"></div>
-<div class="corner-tr"></div>
-<div class="corner-bl"></div>
-<div class="corner-br"></div>
-
-<!-- Loading screen -->
 <div id="loading">
-  <div class="loading-logo">BUNYARDS</div>
-  <div class="loading-sub">Loading live prices…</div>
-  <div class="loading-bar"><div class="loading-fill"></div></div>
+  <img src="/logo.png" alt="Bunyards Coin &amp; Stamps">
+  <div class="sub">Loading live prices…</div>
 </div>
 
-<div id="app">
+<div id="stage">
 
   <!-- HEADER -->
   <header>
-    <div class="logo-area">
-      <img src="/images/bunyards-banner.png" onerror="this.style.display='none'" alt="Bunyards">
-      <div class="logo-title">
-        Bunyards Coin &amp; Stamps
-        <span>Live Trading Prices</span>
+    <div class="brand">
+      <img src="/logo.png" alt="Bunyards Coin &amp; Stamps">
+      <div class="brand-text">
+        <div class="t1">Live Metal Prices</div>
+        <div class="t2">Poplar Bluff, Missouri</div>
       </div>
     </div>
-    <div class="header-right">
-      <span class="market-status" id="market-status">⏳ Loading…</span>
-      <div class="clock-block">
-        <div class="clock-date" id="clock-date">—</div>
-        <div class="clock-time" id="clock-time">—</div>
+    <div class="hdr-right">
+      <span class="pill stale" id="stalePill" hidden><span class="dot"></span>Prices Delayed</span>
+      <span class="pill closed" id="mktPill"><span class="dot"></span><span id="mktText">Checking market…</span></span>
+      <div class="clock">
+        <div class="time num" id="clkTime">—</div>
+        <div class="date" id="clkDate">—</div>
       </div>
     </div>
   </header>
 
   <!-- SPOT PRICES -->
-  <div class="spot-board">
-    <div class="spot-item gold">
-      <div class="spot-icon">🥇</div>
-      <div class="spot-info">
-        <div class="spot-label">Gold Spot Price</div>
-        <div class="spot-price" id="gold-price">—</div>
-        <div class="spot-unit">USD / TROY OZ</div>
+  <section class="spots">
+    <div class="spot gold">
+      <div class="medal">Au</div>
+      <div>
+        <div class="spot-label">Gold Spot<span class="spot-unit">per troy ounce</span></div>
+        <div class="spot-price num" id="goldPrice">—</div>
+        <div class="spot-change num flat" id="goldChg">&nbsp;</div>
+      </div>
+    </div>
+    <div class="spot silver">
+      <div class="medal">Ag</div>
+      <div>
+        <div class="spot-label">Silver Spot<span class="spot-unit">per troy ounce</span></div>
+        <div class="spot-price num" id="silverPrice">—</div>
+        <div class="spot-change num flat" id="silverChg">&nbsp;</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CONSTITUTIONAL SILVER -->
+  <section class="main">
+    <div class="card">
+      <div class="card-title">Constitutional Silver <span class="tag">90%</span></div>
+      <div class="card-sub">U.S. dimes, quarters &amp; half dollars dated <b>1964 and earlier</b></div>
+
+      <div class="fv-banner">Price per $1.00 face value</div>
+
+      <div class="tiles">
+        <div class="tile buy">
+          <div class="lbl">We Buy</div>
+          <div class="val num" id="fvBuy">—</div>
+          <div class="mult num" id="fvBuyX">&nbsp;</div>
+        </div>
+        <div class="tile melt">
+          <div class="lbl">Melt Value</div>
+          <div class="val num" id="fvMelt">—</div>
+          <div class="mult num" id="fvMeltX">&nbsp;</div>
+        </div>
+        <div class="tile sell">
+          <div class="lbl">We Sell</div>
+          <div class="val num" id="fvSell">—</div>
+          <div class="mult num" id="fvSellX">&nbsp;</div>
+        </div>
       </div>
     </div>
 
-    <div class="spot-divider"></div>
-
-    <div class="spot-item silver">
-      <div class="spot-icon">🥈</div>
-      <div class="spot-info">
-        <div class="spot-label">Silver Spot Price</div>
-        <div class="spot-price" id="silver-price">—</div>
-        <div class="spot-unit">USD / TROY OZ</div>
-      </div>
-    </div>
-  </div>
-
-  <!-- TABLE -->
-  <div class="table-section">
-    <div class="table-section-title">
-      <span class="live-dot"></span>
-      Today's Buy / Sell Prices
-    </div>
-    <div class="table-wrap">
-      <table>
-        <colgroup>
-          <col class="col-num">
-          <col class="col-metal">
-          <col class="col-name">
-          <col class="col-weight">
-          <col class="col-buy">
-          <col class="col-sell">
-        </colgroup>
+    <div class="card">
+      <div class="card-title" style="font-size:1.8rem">Price Per Coin</div>
+      <table class="coins">
+        <colgroup><col class="c1"><col><col></colgroup>
         <thead>
-          <tr>
-            <th>#</th>
-            <th>Metal</th>
-            <th>Product</th>
-            <th>Weight (oz)</th>
-            <th class="right">Bunyards Buy</th>
-            <th class="right">Bunyards Sell</th>
-          </tr>
+          <tr><th>Coin</th><th class="b">We Buy</th><th class="s">We Sell</th></tr>
         </thead>
-        <tbody id="tv-body">
-          <tr class="empty-row"><td colspan="6">Waiting for data…</td></tr>
-        </tbody>
+        <tbody id="coinBody"></tbody>
       </table>
+      <div class="card-foot" id="aswNote">&nbsp;</div>
     </div>
-  </div>
+  </section>
 
+  <!-- FOOTER -->
+  <footer>
+    <div id="msg">&nbsp;</div>
+    <div class="updated" id="updated">&nbsp;</div>
+  </footer>
 </div>
 
-<!-- DISCLAIMER TICKER -->
-<div class="disclaimer">
-  <div class="ticker-track">
-    <span class="ticker-text">⚠️ When the market is closed, our buy and sell prices may differ from the prices shown. &nbsp;•&nbsp; All prices in USD. &nbsp;•&nbsp; Prices updated in real time. &nbsp;•&nbsp; Bunyards Coin &amp; Stamps — Live Trading Display</span>
-    <span class="ticker-text">⚠️ When the market is closed, our buy and sell prices may differ from the prices shown. &nbsp;•&nbsp; All prices in USD. &nbsp;•&nbsp; Prices updated in real time. &nbsp;•&nbsp; Bunyards Coin &amp; Stamps — Live Trading Display</span>
-  </div>
-</div>
+<div id="tapHint">Tap screen for full screen</div>
 
 <script>
-// ── UTILS ──────────────────────────────────────────────────────────────────────
-function fmt(n) {
-  if (!n && n !== 0) return '—';
-  return '$' + parseFloat(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// ── SETTINGS (override in the address bar, e.g. ?buy=12&sell=8) ──────────────
+const qs       = new URLSearchParams(location.search);
+const BUY_PCT  = num(qs.get('buy'),  10);    // % under melt we pay
+const SELL_PCT = num(qs.get('sell'), 10);    // % over melt we charge
+const ASW      = num(qs.get('asw'),  0.715); // troy oz pure silver per $1 face (worn-coin standard)
+const PRICE_POLL_MS = 60 * 1000;             // server caches 60 s
+const STALE_AFTER_MS = 10 * 60 * 1000;       // show "Prices Delayed" after 10 min without a good price
+
+const COINS = [
+  { name: 'Dime',        sub: 'Roosevelt · Mercury', face: 0.10 },
+  { name: 'Quarter',     sub: 'Washington', face: 0.25 },
+  { name: 'Half Dollar', sub: '1964 Kennedy · Franklin', face: 0.50 },
+  { name: '$10 Face',    sub: 'Roll of quarters or halves', face: 10 }
+];
+
+const MESSAGES = [
+  'Is it silver? U.S. dimes, quarters &amp; half dollars dated <b>1964 or earlier</b> are 90% silver.',
+  'Kennedy half dollars dated <b>1965–1970</b> are 40% silver — ask us for today’s price.',
+  'Free, no-obligation offers. <b>Bring your coins in</b> — we’ll check them right at the counter.',
+  'Melt value = the silver content of the coin at today’s spot price. Rare dates &amp; key coins may be worth more.',
+  'Prices move with the market. <b>Your final price is confirmed at the counter.</b>',
+  'Buying &amp; selling gold, silver, coins, currency &amp; stamps.'
+];
+
+// ── HELPERS ───────────────────────────────────────────────────────────────────
+function num(v, d) { const n = parseFloat(v); return isFinite(n) && n >= 0 ? n : d; }
+const $ = id => document.getElementById(id);
+function money(n) {
+  if (n == null || !isFinite(n)) return '—';
+  return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function setText(id, text, flash) {
+  const el = $(id);
+  if (el.textContent === text) return;
+  el.textContent = text;
+  if (flash && el.dataset.ready) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+  el.dataset.ready = '1';
 }
 
-function isMarketOpen() {
+// COMEX metals trade Sun 5 PM – Fri 4 PM Central, closed 4–5 PM daily.
+function marketOpen(now = new Date()) {
+  const ct = new Date(now.toLocaleString('en-US', { timeZone: 'America/Chicago' }));
+  const d = ct.getDay(), m = ct.getHours() * 60 + ct.getMinutes();
+  if (d === 6) return false;
+  if (d === 0) return m >= 17 * 60;
+  if (d === 5) return m < 16 * 60;
+  return !(m >= 16 * 60 && m < 17 * 60);
+}
+
+// ── CLOCK + MARKET ────────────────────────────────────────────────────────────
+function tickClock() {
   const now = new Date();
-  const day = now.getUTCDay();
-  const mins = now.getUTCHours() * 60 + now.getUTCMinutes();
-  if (day === 6) return false;
-  if (day === 0 && mins < 22 * 60) return false;
-  if (day === 5 && mins >= 21 * 60) return false;
-  return true;
+  $('clkTime').textContent = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' });
+  $('clkDate').textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/Chicago' });
+  const open = marketOpen(now);
+  $('mktPill').className = 'pill ' + (open ? 'open' : 'closed');
+  $('mktText').textContent = open ? 'Market Open' : 'Market Closed';
+  $('stalePill').hidden = !(lastGood && Date.now() - lastGood > STALE_AFTER_MS) && !serverStale;
 }
 
-// ── CLOCK ──────────────────────────────────────────────────────────────────────
-function updateClock() {
-  const now = new Date();
-  document.getElementById('clock-date').textContent =
-    now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-  document.getElementById('clock-time').textContent =
-    now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-}
-updateClock();
-setInterval(updateClock, 1000);
+// ── PRICES ────────────────────────────────────────────────────────────────────
+let lastGood = 0, serverStale = false, silverSpot = null;
 
-// ── SPOT PRICES ────────────────────────────────────────────────────────────────
+function showSpot(prefix, d) {
+  setText(prefix + 'Price', money(d.price), true);
+  const el = $(prefix + 'Chg');
+  if (d.change == null) { el.className = 'spot-change num flat'; el.innerHTML = '&nbsp;'; return; }
+  const dir = d.change > 0.004 ? 'up' : d.change < -0.004 ? 'down' : 'flat';
+  const arrow = dir === 'up' ? '▲' : dir === 'down' ? '▼' : '■';
+  const sign = d.change > 0 ? '+' : d.change < 0 ? '−' : '';
+  el.className = 'spot-change num ' + dir;
+  el.innerHTML = `${arrow} ${sign}${money(Math.abs(d.change))} (${sign}${Math.abs(d.changePct).toFixed(2)}%)<small>today</small>`;
+}
+
+function showSilverMath() {
+  if (!silverSpot) return;
+  const melt = silverSpot * ASW;
+  const buy  = melt * (1 - BUY_PCT / 100);
+  const sell = melt * (1 + SELL_PCT / 100);
+  setText('fvMelt', money(melt), true);
+  setText('fvBuy',  money(buy),  true);
+  setText('fvSell', money(sell), true);
+  $('fvMeltX').textContent = melt.toFixed(1) + '× face';
+  $('fvBuyX').textContent  = buy.toFixed(1)  + '× face';
+  $('fvSellX').textContent = sell.toFixed(1) + '× face';
+
+  $('coinBody').innerHTML = COINS.map(c => `
+    <tr>
+      <td class="cn">${c.name}<small>${c.sub}</small></td>
+      <td class="cp b num">${money(buy * c.face)}</td>
+      <td class="cp s num">${money(sell * c.face)}</td>
+    </tr>`).join('');
+}
+
+async function getMetal(sym) {
+  const r = await fetch('/api/metals/' + sym, { cache: 'no-store' });
+  if (!r.ok) throw new Error(sym + ' ' + r.status);
+  const d = await r.json();
+  if (!d.price) throw new Error(sym + ' no price');
+  return d;
+}
+
 async function fetchPrices() {
-  try {
-    const [gRes, sRes] = await Promise.all([
-      fetch('/api/metals/XAU'),
-      fetch('/api/metals/XAG')
-    ]);
-    const gd = await gRes.json();
-    const sd = await sRes.json();
-    if (gd.price) document.getElementById('gold-price').textContent   = fmt(gd.price);
-    if (sd.price) document.getElementById('silver-price').textContent = fmt(sd.price);
-
-    const open = isMarketOpen();
-    const el = document.getElementById('market-status');
-    el.textContent = open ? '🟢 Market Open' : '🔴 Market Closed';
-    el.className = 'market-status ' + (open ? 'market-open' : 'market-closed');
-  } catch (e) {
-    console.warn('Price fetch failed', e);
-  }
-}
-
-// ── TABLE ──────────────────────────────────────────────────────────────────────
-let lastRowsHash = '';
-
-function metalBadge(metal) {
-  const map = { gold: ['badge-gold','Gold'], silver: ['badge-silver','Silver'], other: ['badge-other','Other'] };
-  const [cls, label] = map[metal] || map.other;
-  return `<span class="td-metal-badge ${cls}">${label}</span>`;
-}
-
-function renderRows(rows) {
-  const tbody = document.getElementById('tv-body');
-  if (!rows || !rows.length) {
-    tbody.innerHTML = '<tr class="empty-row"><td colspan="6">No items yet — check back soon.</td></tr>';
-    return;
-  }
-  tbody.innerHTML = rows.map((r, i) => `
-    <tr style="animation-delay:${i * 0.04}s">
-      <td class="td-num">${i + 1}</td>
-      <td>${metalBadge(r.metal)}</td>
-      <td class="td-name">${(r.name || '').replace(/</g,'&lt;').replace(/>/g,'&gt;') || '<span style="color:#333">—</span>'}</td>
-      <td class="td-weight">${r.weight ? parseFloat(r.weight).toFixed(3) + ' oz' : '—'}</td>
-      <td class="td-price buy">${r.buy  ? fmt(r.buy)  : '—'}</td>
-      <td class="td-price sell">${r.sell ? fmt(r.sell) : '—'}</td>
-    </tr>
-  `).join('');
-}
-
-async function fetchRows() {
-  try {
-    const res = await fetch('/api/trading/rows');
-    const data = await res.json();
-    const rows = data.rows || [];
-    const hash = JSON.stringify(rows);
-    if (hash !== lastRowsHash) {
-      lastRowsHash = hash;
-      renderRows(rows);
+  const [g, s] = await Promise.allSettled([getMetal('XAU'), getMetal('XAG')]);
+  if (g.status === 'fulfilled') showSpot('gold', g.value);
+  if (s.status === 'fulfilled') { showSpot('silver', s.value); silverSpot = s.value.price; showSilverMath(); }
+  if (g.status === 'fulfilled' && s.status === 'fulfilled') {
+    serverStale = !!(g.value.stale || s.value.stale);
+    if (!serverStale) {
+      lastGood = Date.now();
+      $('updated').textContent = 'Spot updated ' + new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' });
     }
-  } catch (e) {
-    console.warn('Row fetch failed', e);
   }
+  tickClock();
 }
 
-// ── INIT ───────────────────────────────────────────────────────────────────────
-async function init() {
-  await Promise.all([fetchPrices(), fetchRows()]);
-  document.getElementById('loading').classList.add('hide');
+// ── ROTATING FOOTER MESSAGES ──────────────────────────────────────────────────
+let msgIdx = 0;
+function nextMessage() {
+  const el = $('msg');
+  el.classList.add('fade');
+  setTimeout(() => { el.innerHTML = MESSAGES[msgIdx++ % MESSAGES.length]; el.classList.remove('fade'); }, 600);
+}
 
-  // Request fullscreen on load (works when opened via window.open)
+// ── KEEP PHONE AWAKE + FULL SCREEN ON TAP ─────────────────────────────────────
+let wakeLock = null;
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => wakeLock = null); } } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { keepAwake(); fetchPrices(); } });
+
+document.addEventListener('click', async () => {
+  keepAwake();
+  const de = document.documentElement;
   try {
-    const el = document.documentElement;
-    if (el.requestFullscreen) el.requestFullscreen();
-    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
-  } catch(e) {}
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+      await (de.requestFullscreen ? de.requestFullscreen() : de.webkitRequestFullscreen && de.webkitRequestFullscreen());
+      try { await screen.orientation.lock('landscape'); } catch (e) {}
+    }
+  } catch (e) {}
+  $('tapHint').classList.add('hide');
+});
 
-  // Refresh rows every 5 seconds, prices every 5 minutes
-  setInterval(fetchRows, 5000);
-  setInterval(fetchPrices, 5 * 60 * 1000);
-}
+// ── START ─────────────────────────────────────────────────────────────────────
+$('aswNote').textContent = `Based on ${ASW} oz pure silver per $1 face · ${BUY_PCT}% under / ${SELL_PCT}% over melt`;
 
-init();
+(async function init() {
+  tickClock();
+  nextMessage();
+  await Promise.race([fetchPrices(), new Promise(r => setTimeout(r, 6000))]);
+  $('loading').classList.add('hide');
+  keepAwake();
+
+  setInterval(tickClock, 1000 * 15);
+  setInterval(fetchPrices, PRICE_POLL_MS);
+  setInterval(nextMessage, 9000);
+  setTimeout(() => $('tapHint').classList.add('hide'), 20000);
+  // Fresh page every 6 hours so an all-day cast never drifts
+  setTimeout(() => location.reload(), 6 * 60 * 60 * 1000);
+})();
 </script>
 </body>
 </html>
