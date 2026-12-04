@@ -586,9 +586,11 @@ app.post('/api/shipping-rates', async (req, res) => {
   }
 });
 
-// METALS PROXY — Yahoo Finance, 5-min cache
+// METALS PROXY — Yahoo Finance, 60-second cache
+// Returns price plus previous close / daily change for the TV board.
+// If Yahoo fails, the last good price is served with stale:true instead of an error.
 const metalsCache = {};
-const METALS_TTL = 5 * 60 * 1000;
+const METALS_TTL = 60 * 1000;
 const YAHOO_MAP = { XAU:'GC=F', XAG:'SI=F' };
 
 app.get('/api/metals/:sym', async (req, res) => {
@@ -604,13 +606,25 @@ app.get('/api/metals/:sym', async (req, res) => {
     );
     if (!yr.ok) throw new Error(`Yahoo ${yr.status}`);
     const yj = await yr.json();
-    const price = yj?.chart?.result?.[0]?.meta?.regularMarketPrice;
+    const meta = yj?.chart?.result?.[0]?.meta || {};
+    const price = meta.regularMarketPrice;
     if (!price) throw new Error('No price in response');
-    const data = { symbol: sym, price: parseFloat(price.toFixed(2)), currency: 'USD' };
+    const prev = meta.chartPreviousClose ?? meta.previousClose ?? null;
+    const data = {
+      symbol: sym,
+      price: parseFloat(price.toFixed(2)),
+      prevClose: prev ? parseFloat(prev.toFixed(2)) : null,
+      change: prev ? parseFloat((price - prev).toFixed(2)) : null,
+      changePct: prev ? parseFloat((((price - prev) / prev) * 100).toFixed(2)) : null,
+      marketTime: meta.regularMarketTime ? meta.regularMarketTime * 1000 : Date.now(),
+      currency: 'USD',
+      stale: false
+    };
     metalsCache[sym] = { data, ts: Date.now() };
     res.json(data);
   } catch(e) {
     console.log(`[metals] ERROR ${sym}:`, e.message);
+    if (cached) return res.json({ ...cached.data, stale: true });
     res.status(502).json({ error: e.message });
   }
 });
